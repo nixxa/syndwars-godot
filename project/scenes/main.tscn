@@ -1,33 +1,62 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/terrain_root.gd" id="2_terrain"]
+[ext_resource type="Script" path="res://scripts/buildings_root.gd" id="3_buildings"]
+[ext_resource type="Script" path="res://scripts/sw_camera_rig.gd" id="4_camera"]
+[ext_resource type="Script" path="res://scripts/atmosphere_controller.gd" id="5_atmosphere"]
+[ext_resource type="Script" path="res://scripts/entities_root.gd" id="6_entities"]
+[ext_resource type="Script" path="res://scripts/visual_mode_controller.gd" id="7_visual_mode"]
 
-[node name="Main" type="Control"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[node name="Main" type="Node3D"]
 script = ExtResource("1_main")
 
-[node name="CenterContainer" type="CenterContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("4_camera")
 
-[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer"]
-layout_mode = 2
+[node name="PitchPivot" type="Node3D" parent="CameraRig"]
 
-[node name="TitleLabel" type="Label" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
-text = "SyndWars Godot - Phase 0 Bootstrap"
-horizontal_alignment = 1
+[node name="WorldCamera" type="Camera3D" parent="CameraRig/PitchPivot"]
+fov = 45.0
+near = 0.5
+far = 1500.0
+current = true
 
-[node name="StatusLabel" type="Label" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 120, 0)
+light_color = Color(0.32, 0.44, 0.68, 1)
+light_energy = 0.42
+shadow_enabled = true
+shadow_bias = 0.08
+shadow_normal_bias = 1.6
+shadow_blur = 1.5
+shadow_opacity = 1.0
+directional_shadow_mode = 1
+directional_shadow_split_1 = 0.25
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.85
+directional_shadow_max_distance = 320.0
+
+[node name="Atmosphere" type="Node3D" parent="."]
+script = ExtResource("5_atmosphere")
+
+[node name="TerrainRoot" type="Node3D" parent="."]
+script = ExtResource("2_terrain")
+
+[node name="BuildingsRoot" type="Node3D" parent="."]
+script = ExtResource("3_buildings")
+
+[node name="EntitiesRoot" type="Node3D" parent="."]
+script = ExtResource("6_entities")
+
+[node name="VisualModeController" type="Node" parent="."]
+script = ExtResource("7_visual_mode")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="StatusLabel" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 920.0
+offset_bottom = 240.0
 text = "Initializing SWCore..."
-horizontal_alignment = 1

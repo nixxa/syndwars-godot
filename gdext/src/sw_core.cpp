@@ -1,5 +1,6 @@
 #include "sw_core.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -14,12 +15,15 @@
 #include <godot_cpp/variant/vector3i.hpp>
 
 #include "binary_reader.h"
+#include "building_builder.h"
 #include "conf_parser.h"
 #include "level_parser.h"
 #include "mad_parser.h"
 #include "palette_texture.h"
+#include "primveh_builder.h"
 #include "primveh_parser.h"
 #include "sprite_loader.h"
+#include "terrain_builder.h"
 
 namespace syndwars {
 
@@ -101,6 +105,23 @@ void SWCore::_bind_methods() {
         DEFVAL(godot::PackedStringArray()),
         DEFVAL(true)
     );
+    godot::ClassDB::bind_method(
+        godot::D_METHOD("build_terrain_chunks", "mad_path", "chunk_tiles", "tile_size_m"),
+        &SWCore::build_terrain_chunks,
+        DEFVAL(16),
+        DEFVAL(4.0f)
+    );
+    godot::ClassDB::bind_method(
+        godot::D_METHOD("build_map_objects", "mad_path", "tile_size_m", "build_collisions"),
+        &SWCore::build_map_objects,
+        DEFVAL(4.0f),
+        DEFVAL(true)
+    );
+    godot::ClassDB::bind_method(
+        godot::D_METHOD("build_primveh_meshes", "primveh_path", "tile_size_m"),
+        &SWCore::build_primveh_meshes,
+        DEFVAL(4.0f)
+    );
     godot::ClassDB::bind_method(godot::D_METHOD("load_palette", "path"), &SWCore::load_palette);
     godot::ClassDB::bind_method(
         godot::D_METHOD("load_texture_page", "tex_path", "pal_path", "transparent_zero", "create_textures"),
@@ -117,7 +138,7 @@ void SWCore::_bind_methods() {
 }
 
 godot::String SWCore::get_banner() const {
-    return "SyndWars Godot C++ GDExtension v1.0 (Phase 1)";
+    return "SyndWars Godot C++ GDExtension v2.2 (Phase 2.5)";
 }
 
 godot::Dictionary SWCore::inspect_mad_file(const godot::String &path) const {
@@ -364,6 +385,9 @@ godot::Dictionary SWCore::parse_level_file(const godot::String &path) const {
         item["current_weapon"] = static_cast<int64_t>(t.current_weapon);
         item["weapons_carried"] = static_cast<int64_t>(t.weapons_carried);
         item["has_matrix"] = t.has_matrix;
+        item["yaw_rad"] = t.has_matrix
+            ? std::atan2(static_cast<double>(t.matrix[2]), static_cast<double>(t.matrix[8]))
+            : 0.0;
         things_arr.append(item);
     }
 
@@ -488,6 +512,53 @@ godot::Dictionary SWCore::load_character_sprites(
     bool create_textures
 ) const {
     return load_character_sprites_dict(sprites_root, character_name, anim_filter, create_textures);
+}
+
+godot::Dictionary SWCore::build_terrain_chunks(
+    const godot::String &mad_path,
+    int chunk_tiles,
+    float tile_size_m
+) const {
+    MadMapData mad;
+    std::string error;
+    if (!load_mad_file(mad_path.utf8().get_data(), mad, error)) {
+        godot::Dictionary result;
+        result["ok"] = false;
+        result["error"] = godot::String(error.c_str());
+        return result;
+    }
+    return build_terrain_chunks_dict(mad, chunk_tiles, tile_size_m);
+}
+
+godot::Dictionary SWCore::build_map_objects(
+    const godot::String &mad_path,
+    float tile_size_m,
+    bool build_collisions
+) const {
+    MadMapData mad;
+    std::string error;
+    if (!load_mad_file(mad_path.utf8().get_data(), mad, error)) {
+        godot::Dictionary result;
+        result["ok"] = false;
+        result["error"] = godot::String(error.c_str());
+        return result;
+    }
+    return build_map_objects_dict(mad, tile_size_m, build_collisions);
+}
+
+godot::Dictionary SWCore::build_primveh_meshes(
+    const godot::String &primveh_path,
+    float tile_size_m
+) const {
+    PrimVehData pv;
+    std::string error;
+    if (!load_primveh_file(primveh_path.utf8().get_data(), pv, error)) {
+        godot::Dictionary result;
+        result["ok"] = false;
+        result["error"] = godot::String(error.c_str());
+        return result;
+    }
+    return build_primveh_meshes_dict(pv, tile_size_m);
 }
 
 godot::Dictionary SWCore::load_palette(const godot::String &path) const {

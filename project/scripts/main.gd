@@ -1,8 +1,50 @@
-extends Control
+extends Node3D
 
 const Phase1SmokeTest = preload("res://scripts/phase1_smoke_test.gd")
+const SHADER_WATER = preload("res://shaders/water.gdshader")
+const SHADER_WET_ASPHALT = preload("res://shaders/wet_asphalt.gdshader")
+const SHADER_CONCRETE = preload("res://shaders/concrete.gdshader")
+const SHADER_FOLIAGE = preload("res://shaders/foliage_ground.gdshader")
+const SHADER_BUILDING = preload("res://shaders/building_facade.gdshader")
+const SHADER_VEHICLE = preload("res://shaders/vehicle_metal.gdshader")
 
-@onready var status_label: Label = $CenterContainer/VBoxContainer/StatusLabel
+@onready var camera_rig: Node3D = $CameraRig
+@onready var sun_light: DirectionalLight3D = $SunLight
+@onready var atmosphere: Node3D = $Atmosphere
+@onready var terrain_root: Node3D = $TerrainRoot
+@onready var buildings_root: Node3D = $BuildingsRoot
+@onready var entities_root: Node3D = $EntitiesRoot
+@onready var visual_mode: Node = $VisualModeController
+@onready var status_label: Label = $HUD/StatusLabel
+
+var _base_summary: String = ""
+var _is_test_mode: bool = false
+
+
+func _make_shader_material(
+	shader: Shader,
+	albedo_tex: Variant,
+	emission_tex: Variant,
+	fallback_col: Color,
+	emission_strength: float = 1.6
+) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("fallback_color", fallback_col)
+	mat.set_shader_parameter("emission_strength", emission_strength)
+	if albedo_tex is Texture2D:
+		var tex := albedo_tex as Texture2D
+		mat.set_shader_parameter("albedo_tex_nearest", tex)
+		mat.set_shader_parameter("albedo_tex_linear", tex)
+		mat.set_shader_parameter("use_texture", true)
+	else:
+		mat.set_shader_parameter("use_texture", false)
+	if emission_tex is Texture2D:
+		mat.set_shader_parameter("emission_tex", emission_tex as Texture2D)
+		mat.set_shader_parameter("has_emission", true)
+	else:
+		mat.set_shader_parameter("has_emission", false)
+	return mat
 
 
 func _find_first_existing_file(rel_candidates: Array[String], extra_candidates: Array[String] = []) -> String:
@@ -98,6 +140,7 @@ func _ready() -> void:
 	var sprites_root := _find_sprites_root()
 
 	if OS.get_cmdline_args().has("--test-phase1") or OS.get_cmdline_user_args().has("--test-phase1"):
+		_is_test_mode = true
 		var test_res: Dictionary = Phase1SmokeTest.run(core, {
 			"map_path": map_path,
 			"level_path": level_path,
@@ -166,6 +209,11 @@ func _ready() -> void:
 	if not traffic_nodes.is_empty():
 		print("[SW]   sample traffic_node[0]: ", traffic_nodes[0])
 
+	if atmosphere != null:
+		var spawned_lights: int = atmosphere.spawn_map_lights(full_lights, 4.0)
+		atmosphere.set_follow_target(camera_rig)
+		print("[SW] Atmosphere ready: lights=%d glow=true fog=true rain=true" % spawned_lights)
+
 	var pal_res: Dictionary = core.load_palette(pal_path)
 	var pal_ok: bool = bool(pal_res.get("ok", false))
 	var pal_colors: PackedColorArray = pal_res.get("colors", PackedColorArray())
@@ -175,6 +223,21 @@ func _ready() -> void:
 	)
 
 	var tex_summary := "skipped (data dir not found)"
+	var water_mats: Array = []
+	var asphalt_mats: Array = []
+	var concrete_mats: Array = []
+	var foliage_mats: Array = []
+	var building_materials: Array = []
+	var vehicle_materials: Array = []
+	var terrain_materials_flat: Array = []
+	for _i in range(6):
+		water_mats.append(null)
+		asphalt_mats.append(null)
+		concrete_mats.append(null)
+		foliage_mats.append(null)
+		building_materials.append(null)
+		vehicle_materials.append(null)
+
 	if not data_dir.is_empty() and FileAccess.file_exists(data_dir.path_join("tex00.dat")):
 		var pack_res: Dictionary = core.load_texture_pack(data_dir, pal_path, true, true)
 		var loaded_count: int = int(pack_res.get("loaded_count", 0))
@@ -184,6 +247,18 @@ func _ready() -> void:
 			var page: Dictionary = pages[i]
 			var albedo_tex: Variant = page.get("albedo_texture", null)
 			var emission_tex: Variant = page.get("emission_texture", null)
+			if i < 6 and albedo_tex is Texture2D:
+				var wm := _make_shader_material(SHADER_WATER, albedo_tex, emission_tex, Color(0.10, 0.14, 0.19, 1.0), 1.4)
+				var am := _make_shader_material(SHADER_WET_ASPHALT, albedo_tex, emission_tex, Color(0.16, 0.17, 0.19, 1.0), 1.6)
+				var cm := _make_shader_material(SHADER_CONCRETE, albedo_tex, emission_tex, Color(0.24, 0.25, 0.27, 1.0), 1.6)
+				var fm := _make_shader_material(SHADER_FOLIAGE, albedo_tex, emission_tex, Color(0.18, 0.24, 0.16, 1.0), 1.4)
+				water_mats[i] = wm
+				asphalt_mats[i] = am
+				concrete_mats[i] = cm
+				foliage_mats[i] = fm
+				terrain_materials_flat.append_array([wm, am, cm, fm])
+				building_materials[i] = _make_shader_material(SHADER_BUILDING, albedo_tex, emission_tex, Color(0.22, 0.25, 0.30, 1.0), 2.1)
+				vehicle_materials[i] = _make_shader_material(SHADER_VEHICLE, albedo_tex, emission_tex, Color(0.28, 0.31, 0.36, 1.0), 1.7)
 			print(
 				"[SW]   tex0%d: ok=%s %dx%d nonzero=%d emissive=%d albedo_tex=%s emission_tex=%s"
 				% [
@@ -200,6 +275,68 @@ func _ready() -> void:
 		tex_summary = "ok=%s (%d/6)" % [str(pack_res.get("ok", false)), loaded_count]
 	else:
 		print("[SW] Texture pack: skipped (no tex00..05.dat found)")
+
+	var terrain_category_materials: Dictionary = {
+		0: water_mats,
+		1: asphalt_mats,
+		2: concrete_mats,
+		3: foliage_mats,
+	}
+	var fallback_mat := _make_shader_material(SHADER_CONCRETE, null, null, Color(0.16, 0.18, 0.21, 1.0), 1.4)
+	terrain_materials_flat.append(fallback_mat)
+	var terrain_summary := "skipped"
+	if terrain_root != null:
+		var t_res: Dictionary = terrain_root.build_from_mad(core, map_path, terrain_category_materials, fallback_mat)
+		var cat_counts: Dictionary = t_res.get("category_counts", {})
+		print(
+			"[SW] Terrain built: ok=%s chunks=%s meshes=%s static_bodies=%s tris=%s surfaces=%s world_size=%.1fm"
+			% [
+				str(t_res.get("ok", false)),
+				str(t_res.get("chunk_count", 0)),
+				str(t_res.get("mesh_instances", 0)),
+				str(t_res.get("static_bodies", 0)),
+				str(t_res.get("total_triangles", 0)),
+				str(t_res.get("total_surfaces", 0)),
+				float(t_res.get("world_size_m", 0.0)),
+			]
+		)
+		print(
+			"[SW] Terrain surfaces: water=%d asphalt=%d concrete=%d foliage=%d"
+			% [
+				int(cat_counts.get("water", 0)),
+				int(cat_counts.get("asphalt", 0)),
+				int(cat_counts.get("concrete", 0)),
+				int(cat_counts.get("foliage", 0)),
+			]
+		)
+		terrain_summary = "ok=%s chunks=%s tris=%s" % [
+			str(t_res.get("ok", false)),
+			str(t_res.get("chunk_count", 0)),
+			str(t_res.get("total_triangles", 0)),
+		]
+
+	var building_fallback_mat := _make_shader_material(SHADER_BUILDING, null, null, Color(0.22, 0.25, 0.30, 1.0), 2.1)
+	var vehicle_fallback_mat := _make_shader_material(SHADER_VEHICLE, null, null, Color(0.28, 0.31, 0.36, 1.0), 1.7)
+	var buildings_summary := "skipped"
+	if buildings_root != null:
+		var b_res: Dictionary = buildings_root.build_from_mad(core, map_path, building_materials, building_fallback_mat)
+		print(
+			"[SW] Buildings built: ok=%s objects=%s meshes=%s static_bodies=%s tris=%s surfaces=%s skipped_faces=%s"
+			% [
+				str(b_res.get("ok", false)),
+				str(b_res.get("object_count", 0)),
+				str(b_res.get("mesh_instances", 0)),
+				str(b_res.get("static_bodies", 0)),
+				str(b_res.get("total_triangles", 0)),
+				str(b_res.get("total_surfaces", 0)),
+				str(b_res.get("skipped_faces", 0)),
+			]
+		)
+		buildings_summary = "ok=%s obj=%s tris=%s" % [
+			str(b_res.get("ok", false)),
+			str(b_res.get("object_count", 0)),
+			str(b_res.get("total_triangles", 0)),
+		]
 
 	if not primveh_path.is_empty() and FileAccess.file_exists(primveh_path):
 		var pv_res: Dictionary = core.parse_primveh_file(primveh_path)
@@ -229,6 +366,18 @@ func _ready() -> void:
 	var lvl_res: Dictionary = core.parse_level_file(level_path)
 	var lvl_things: Array = lvl_res.get("things", [])
 	var lvl_sthings: Array = lvl_res.get("sthings", [])
+	var initial_focus := Vector3(256.0, 0.0, 256.0)
+	for thing in lvl_things:
+		var t_dict: Dictionary = thing
+		var t_type: int = int(t_dict.get("type", 0))
+		var t_sub: int = int(t_dict.get("sub_type", 0))
+		if t_type == 3 and (t_sub == 1 or t_sub == 2):
+			var mp: Vector3i = t_dict.get("map_pos", Vector3i(16384, 0, 16384))
+			initial_focus = Vector3(float(mp.x), float(mp.y), float(mp.z)) * (4.0 / 256.0)
+			break
+	if camera_rig != null:
+		camera_rig.focus_on(initial_focus, 45.0, 48.0, 72.0)
+		print("[SW] CameraRig ready: focus=%s yaw=45.0 pitch=48.0 zoom=72.0" % str(initial_focus))
 	print(
 		"[SW] C001L001.DAT parsed: ok=%s ver=%s bytes=%s/%s things=%d(persons=%s, vehicles=%s, agents=%s) sthings=%d cmds=%s objs=%s cam_yaw=%s"
 		% [
@@ -269,12 +418,15 @@ func _ready() -> void:
 	else:
 		print("[SW] people.ini: skipped (file not found)")
 
+	var sprite_packs: Dictionary = {}
 	if not sprites_root.is_empty():
 		var sets_res: Dictionary = core.list_character_sprite_sets(sprites_root)
 		print("[SW] Sprite sets: ok=%s count=%s root=%s" % [str(sets_res.get("ok", false)), str(sets_res.get("count", 0)), sprites_root])
 		var anim_filter := PackedStringArray(["running", "running_legs", "walk_legs", "fall"])
 		for role in ["agent", "civilian", "police", "enemy"]:
 			var spr_res: Dictionary = core.load_character_sprites(sprites_root, role, anim_filter, true)
+			if bool(spr_res.get("ok", false)):
+				sprite_packs[role] = spr_res
 			var anims: Dictionary = spr_res.get("animations", {})
 			var full8 := 0
 			for anim_name in anims.keys():
@@ -295,7 +447,49 @@ func _ready() -> void:
 	else:
 		print("[SW] Sprites: skipped (engine_sprites-32 not found)")
 
-	var summary := "%s\nMAP001.MAD ok=%s size=%s parsed=%s obj=%s alt=[%s..%s]\nPalette ok=%s (%d colors)\nTextures %s" % [
+	var primveh_meshes: Dictionary = {}
+	if not primveh_path.is_empty() and FileAccess.file_exists(primveh_path):
+		primveh_meshes = core.build_primveh_meshes(primveh_path, 4.0)
+
+	var entities_summary := "skipped"
+	if entities_root != null:
+		var cam_node: Camera3D = camera_rig.camera if camera_rig != null else null
+		var ent_res: Dictionary = entities_root.spawn_from_level(
+			lvl_things,
+			mad_heightmap,
+			sprite_packs,
+			primveh_meshes,
+			vehicle_materials,
+			vehicle_fallback_mat,
+			cam_node,
+			4.0
+		)
+		print(
+			"[SW] Entities spawned: ok=%s persons=%s vehicles=%s primveh_models=%s"
+			% [
+				str(ent_res.get("ok", false)),
+				str(ent_res.get("persons_spawned", 0)),
+				str(ent_res.get("vehicles_spawned", 0)),
+				str(ent_res.get("primveh_models", 0)),
+			]
+		)
+		entities_summary = "persons=%s vehicles=%s" % [
+			str(ent_res.get("persons_spawned", 0)),
+			str(ent_res.get("vehicles_spawned", 0)),
+		]
+
+	if visual_mode != null:
+		visual_mode.setup(
+			atmosphere,
+			sun_light,
+			entities_root,
+			terrain_materials_flat,
+			building_materials + [building_fallback_mat],
+			vehicle_materials + [vehicle_fallback_mat]
+		)
+		print("[SW] VisualMode ready: %s" % visual_mode.get_hud_line())
+
+	_base_summary = "%s\nMAP001.MAD ok=%s size=%s parsed=%s obj=%s alt=[%s..%s]\nTerrain %s\nBuildings %s\nEntities %s\nPalette ok=%s (%d colors)\nTextures %s" % [
 		banner,
 		str(probe.get("ok", false)),
 		str(probe.get("size", 0)),
@@ -303,9 +497,19 @@ func _ready() -> void:
 		str(mad_counts.get("objects", 0)),
 		str(mad_res.get("min_alt", 0)),
 		str(mad_res.get("max_alt", 0)),
+		terrain_summary,
+		buildings_summary,
+		entities_summary,
 		str(pal_ok),
 		pal_colors.size(),
 		tex_summary,
 	]
 	if status_label != null:
-		status_label.text = summary
+		status_label.text = _base_summary
+
+
+func _process(_delta: float) -> void:
+	if _is_test_mode or status_label == null or camera_rig == null:
+		return
+	var mode_line: String = str(visual_mode.get_hud_line()) if visual_mode != null else ""
+	status_label.text = ("FPS: %d\n" % Engine.get_frames_per_second()) + _base_summary + "\n" + camera_rig.get_camera_status() + "\n" + mode_line
