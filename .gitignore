@@ -1,0 +1,11 @@
+dist/
+project/.godot/
+project/bin/*.so
+gdext/build/
+gdext/.sconsign.dblite
+*.o
+*.os
+*.a
+__pycache__/
+*.pyc
+assets/runtime_cache/

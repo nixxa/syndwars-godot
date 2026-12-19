@@ -1,0 +1,43 @@
+import os
+
+godot_cpp_dir = os.environ.get("GODOT_CPP_DIR", "/opt/godot-cpp")
+target = ARGUMENTS.get("target", "template_release")
+if target not in ("template_debug", "template_release"):
+    Exit(f"Unsupported target: {target}. Expected template_debug or template_release.")
+
+env = Environment(
+    tools=["g++", "gcc", "gnulink", "ar"],
+    ENV=os.environ,
+)
+
+env.Append(
+    CXXFLAGS=["-std=c++17", "-fPIC", "-Wall", "-Wextra"],
+    CPPDEFINES=["TYPED_METHOD_BIND", "LINUX_ENABLED", "UNIX_ENABLED"],
+    CPPPATH=[
+        os.path.join(godot_cpp_dir, "gdextension"),
+        os.path.join(godot_cpp_dir, "include"),
+        os.path.join(godot_cpp_dir, "gen", "include"),
+        "src",
+    ],
+    LIBPATH=[os.path.join(godot_cpp_dir, "bin")],
+    LIBS=[f"godot-cpp.linux.{target}.x86_64"],
+)
+
+if target == "template_debug":
+    env.Append(
+        CXXFLAGS=["-O0", "-g"],
+        CPPDEFINES=["DEBUG_ENABLED", "DEBUG_METHODS_ENABLED"],
+    )
+else:
+    env.Append(
+        CXXFLAGS=["-O2"],
+        CPPDEFINES=["NDEBUG"],
+    )
+
+# Explicitly set variant build dir so debug/release objects never collide
+env.VariantDir("build/" + target, "src", duplicate=0)
+sources = [os.path.join("build", target, f.name) for f in Glob("src/*.cpp")]
+
+output_lib = f"../project/bin/libsyndwars_gdext.linux.{target}.x86_64.so"
+lib = env.SharedLibrary(target=output_lib, source=sources)
+env.Default(lib)
