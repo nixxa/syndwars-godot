@@ -19,3 +19,7 @@ config/features=PackedStringArray("4.3", "Forward Plus")
 lights_and_shadows/directional_shadow/size=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 environment/glow/upscale_mode=0
+
+[navigation]
+
+3d/merge_rasterizer_cell_scale=0.001

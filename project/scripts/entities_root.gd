@@ -58,6 +58,7 @@ func spawn_from_level(
 
 	var persons_spawned: int = 0
 	var vehicles_spawned: int = 0
+	var skipped_player_agents: int = 0
 
 	for item in level_things:
 		var t: Dictionary = item
@@ -69,6 +70,9 @@ func spawn_from_level(
 		var ground_y: float = _sample_ground_y(heightmap, world_x, world_z, tile_size_m)
 
 		if t_type == 3:
+			if (t_sub == 1 or t_sub == 2) and skipped_player_agents < 4:
+				skipped_player_agents += 1
+				continue
 			var role: String = _role_for_person_subtype(t_sub)
 			var pack: Dictionary = sprite_packs.get(role, {})
 			if pack.is_empty():

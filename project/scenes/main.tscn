@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/terrain_root.gd" id="2_terrain"]
@@ -7,6 +7,10 @@
 [ext_resource type="Script" path="res://scripts/atmosphere_controller.gd" id="5_atmosphere"]
 [ext_resource type="Script" path="res://scripts/entities_root.gd" id="6_entities"]
 [ext_resource type="Script" path="res://scripts/visual_mode_controller.gd" id="7_visual_mode"]
+[ext_resource type="Script" path="res://scripts/navigation_root.gd" id="8_navigation"]
+[ext_resource type="Script" path="res://scripts/squad_controller.gd" id="9_squad"]
+[ext_resource type="Script" path="res://scripts/weapon_system.gd" id="10_weapons"]
+[ext_resource type="Script" path="res://scripts/destruction_controller.gd" id="11_destruction"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -46,8 +50,20 @@ script = ExtResource("2_terrain")
 [node name="BuildingsRoot" type="Node3D" parent="."]
 script = ExtResource("3_buildings")
 
+[node name="NavigationRoot" type="Node3D" parent="."]
+script = ExtResource("8_navigation")
+
 [node name="EntitiesRoot" type="Node3D" parent="."]
 script = ExtResource("6_entities")
+
+[node name="SquadController" type="Node3D" parent="."]
+script = ExtResource("9_squad")
+
+[node name="WeaponSystem" type="Node3D" parent="."]
+script = ExtResource("10_weapons")
+
+[node name="DestructionController" type="Node3D" parent="."]
+script = ExtResource("11_destruction")
 
 [node name="VisualModeController" type="Node" parent="."]
 script = ExtResource("7_visual_mode")

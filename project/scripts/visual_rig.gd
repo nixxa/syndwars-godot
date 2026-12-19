@@ -3,6 +3,8 @@ extends Node3D
 const ANIM_FPS: float = 8.0
 
 var _role: String = "civilian"
+var _animations: Dictionary = {}
+var _current_anim: String = ""
 var _directions: Dictionary = {}
 var _camera_ref: Camera3D = null
 var _facing_yaw: float = 0.0
@@ -10,9 +12,40 @@ var _anim_time: float = 0.0
 var _current_dir: int = -1
 var _current_frame_idx: int = -1
 var _use_3d_proxy: bool = false
+var _is_moving: bool = true
+var _is_dead: bool = false
 
 var _sprite: Sprite3D = null
 var _proxy_mesh: MeshInstance3D = null
+
+
+func _select_animation(preferred_list: Array) -> void:
+	var chosen_name: String = ""
+	var chosen_anim: Dictionary = {}
+	for preferred in preferred_list:
+		var key: String = str(preferred)
+		if _animations.has(key):
+			var candidate: Dictionary = _animations[key]
+			if bool(candidate.get("has_full_8_dirs", false)):
+				chosen_name = key
+				chosen_anim = candidate
+				break
+	if chosen_anim.is_empty():
+		for preferred in preferred_list:
+			var key: String = str(preferred)
+			if _animations.has(key):
+				chosen_name = key
+				chosen_anim = _animations[key]
+				break
+	if chosen_anim.is_empty() and not _animations.is_empty():
+		chosen_name = str(_animations.keys()[0])
+		chosen_anim = _animations[chosen_name]
+	if chosen_name == _current_anim and not _directions.is_empty():
+		return
+	_current_anim = chosen_name
+	_directions = chosen_anim.get("directions", {})
+	_current_dir = -1
+	_current_frame_idx = -1
 
 
 func setup(role: String, sprite_pack: Dictionary, camera_ref: Camera3D, initial_yaw: float = 0.0) -> void:
@@ -21,18 +54,8 @@ func setup(role: String, sprite_pack: Dictionary, camera_ref: Camera3D, initial_
 	_facing_yaw = initial_yaw
 	_anim_time = randf() * 1.2
 
-	var anims: Dictionary = sprite_pack.get("animations", {})
-	var chosen_anim: Dictionary = {}
-	for preferred in ["walk_legs", "running", "running_legs", "fall"]:
-		if anims.has(preferred):
-			var candidate: Dictionary = anims[preferred]
-			if bool(candidate.get("has_full_8_dirs", false)):
-				chosen_anim = candidate
-				break
-	if chosen_anim.is_empty() and not anims.is_empty():
-		var first_key: Variant = anims.keys()[0]
-		chosen_anim = anims[first_key]
-	_directions = chosen_anim.get("directions", {})
+	_animations = sprite_pack.get("animations", {})
+	_select_animation(["walk_legs", "running", "running_legs", "fall"])
 
 	_sprite = Sprite3D.new()
 	_sprite.name = "BillboardSprite"
@@ -86,10 +109,51 @@ func set_shaded(enabled: bool) -> void:
 		_sprite.shaded = enabled
 
 
+func set_facing_yaw(yaw_rad: float) -> void:
+	_facing_yaw = yaw_rad
+
+
+func set_moving(moving: bool) -> void:
+	if _is_dead:
+		return
+	if _is_moving == moving and not _directions.is_empty():
+		return
+	_is_moving = moving
+	if moving:
+		_select_animation(["running", "walk_legs", "running_legs"])
+	else:
+		_select_animation(["walk_legs", "running", "running_legs"])
+		_anim_time = 0.0
+		_current_frame_idx = -1
+	_update_billboard_frame()
+
+
+func set_dead(dead: bool) -> void:
+	_is_dead = dead
+	if dead:
+		_is_moving = false
+		_anim_time = 0.0
+		_select_animation(["fall"])
+		if _sprite != null:
+			_sprite.modulate = Color(0.55, 0.55, 0.60, 1.0)
+		if _proxy_mesh != null:
+			_proxy_mesh.scale = Vector3(1.0, 0.2, 1.0)
+			_proxy_mesh.position = Vector3(0.0, 0.18, 0.0)
+	else:
+		if _sprite != null:
+			_sprite.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		if _proxy_mesh != null:
+			_proxy_mesh.scale = Vector3.ONE
+			_proxy_mesh.position = Vector3(0.0, 0.85, 0.0)
+		_select_animation(["walk_legs", "running", "running_legs"])
+	_update_billboard_frame()
+
+
 func _process(delta: float) -> void:
 	if _use_3d_proxy or _directions.is_empty():
 		return
-	_anim_time += delta
+	if _is_moving or _is_dead:
+		_anim_time += delta
 	_update_billboard_frame()
 
 
@@ -111,7 +175,11 @@ func _update_billboard_frame() -> void:
 	if frames.is_empty():
 		return
 
-	var frame_idx: int = int(floor(_anim_time * ANIM_FPS)) % frames.size()
+	var frame_idx: int = 0
+	if _is_dead:
+		frame_idx = mini(int(floor(_anim_time * ANIM_FPS)), frames.size() - 1)
+	elif _is_moving:
+		frame_idx = int(floor(_anim_time * ANIM_FPS)) % frames.size()
 	if dir_idx == _current_dir and frame_idx == _current_frame_idx:
 		return
 

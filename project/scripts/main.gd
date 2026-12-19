@@ -13,7 +13,11 @@ const SHADER_VEHICLE = preload("res://shaders/vehicle_metal.gdshader")
 @onready var atmosphere: Node3D = $Atmosphere
 @onready var terrain_root: Node3D = $TerrainRoot
 @onready var buildings_root: Node3D = $BuildingsRoot
+@onready var navigation_root: Node3D = $NavigationRoot
 @onready var entities_root: Node3D = $EntitiesRoot
+@onready var squad_controller: Node3D = $SquadController
+@onready var weapon_system: Node3D = $WeaponSystem
+@onready var destruction_controller: Node3D = $DestructionController
 @onready var visual_mode: Node = $VisualModeController
 @onready var status_label: Label = $HUD/StatusLabel
 
@@ -338,6 +342,33 @@ func _ready() -> void:
 			str(b_res.get("total_triangles", 0)),
 		]
 
+	var nav_summary := "skipped"
+	if navigation_root != null:
+		var nav_res: Dictionary = navigation_root.build_from_scene(terrain_root, buildings_root)
+		var rebake_res: Dictionary = navigation_root.rebake_chunk(4, 5)
+		print(
+			"[SW] Navigation built: ok=%s chunks=%s/%s verts=%s polys=%s bake_ms=%.1f rebake_ms=%.1f"
+			% [
+				str(nav_res.get("ok", false)),
+				str(nav_res.get("active_chunks", 0)),
+				str(nav_res.get("total_chunks", 0)),
+				str(nav_res.get("total_vertices", 0)),
+				str(nav_res.get("total_polygons", 0)),
+				float(nav_res.get("bake_ms", 0.0)),
+				float(rebake_res.get("bake_ms", 0.0)),
+			]
+		)
+		nav_summary = "chunks=%s/%s polys=%s" % [
+			str(nav_res.get("active_chunks", 0)),
+			str(nav_res.get("total_chunks", 0)),
+			str(nav_res.get("total_polygons", 0)),
+		]
+
+	if destruction_controller != null:
+		destruction_controller.setup(weapon_system, terrain_root, buildings_root, navigation_root)
+		var dest_count: int = int(buildings_root.get_destructible_count()) if buildings_root != null else 0
+		print("[SW] DestructionController ready: destructible_buildings=%d" % dest_count)
+
 	if not primveh_path.is_empty() and FileAccess.file_exists(primveh_path):
 		var pv_res: Dictionary = core.parse_primveh_file(primveh_path)
 		var pv_counts: Dictionary = pv_res.get("counts", {})
@@ -478,6 +509,28 @@ func _ready() -> void:
 			str(ent_res.get("vehicles_spawned", 0)),
 		]
 
+	var squad_summary := "skipped"
+	if squad_controller != null:
+		var sq_res: Dictionary = squad_controller.spawn_squad(
+			initial_focus,
+			mad_heightmap,
+			sprite_packs.get("agent", {}),
+			camera_rig,
+			navigation_root,
+			weapon_system
+		)
+		print("[SW] WeaponSystem ready: weapons=4 (Uzi, Minigun, Laser, Rocket)")
+		print(
+			"[SW] Squad ready: ok=%s agents=%s selected=%s weapon=%s"
+			% [
+				str(sq_res.get("ok", false)),
+				str(sq_res.get("agents", 0)),
+				str(sq_res.get("selected", 0)),
+				str(sq_res.get("weapon", "")),
+			]
+		)
+		squad_summary = "%s/%s agents" % [str(sq_res.get("selected", 0)), str(sq_res.get("agents", 0))]
+
 	if visual_mode != null:
 		visual_mode.setup(
 			atmosphere,
@@ -485,11 +538,13 @@ func _ready() -> void:
 			entities_root,
 			terrain_materials_flat,
 			building_materials + [building_fallback_mat],
-			vehicle_materials + [vehicle_fallback_mat]
+			vehicle_materials + [vehicle_fallback_mat],
+			navigation_root,
+			squad_controller
 		)
 		print("[SW] VisualMode ready: %s" % visual_mode.get_hud_line())
 
-	_base_summary = "%s\nMAP001.MAD ok=%s size=%s parsed=%s obj=%s alt=[%s..%s]\nTerrain %s\nBuildings %s\nEntities %s\nPalette ok=%s (%d colors)\nTextures %s" % [
+	_base_summary = "%s\nMAP001.MAD ok=%s size=%s parsed=%s obj=%s alt=[%s..%s]\nTerrain %s\nBuildings %s | Nav %s\nEntities %s | Squad %s\nPalette ok=%s (%d colors)\nTextures %s" % [
 		banner,
 		str(probe.get("ok", false)),
 		str(probe.get("size", 0)),
@@ -499,7 +554,9 @@ func _ready() -> void:
 		str(mad_res.get("max_alt", 0)),
 		terrain_summary,
 		buildings_summary,
+		nav_summary,
 		entities_summary,
+		squad_summary,
 		str(pal_ok),
 		pal_colors.size(),
 		tex_summary,
@@ -512,4 +569,5 @@ func _process(_delta: float) -> void:
 	if _is_test_mode or status_label == null or camera_rig == null:
 		return
 	var mode_line: String = str(visual_mode.get_hud_line()) if visual_mode != null else ""
-	status_label.text = ("FPS: %d\n" % Engine.get_frames_per_second()) + _base_summary + "\n" + camera_rig.get_camera_status() + "\n" + mode_line
+	var squad_line: String = str(squad_controller.get_squad_hud_line()) if squad_controller != null else ""
+	status_label.text = ("FPS: %d\n" % Engine.get_frames_per_second()) + _base_summary + "\n" + camera_rig.get_camera_status() + "\n" + mode_line + "\n" + squad_line
