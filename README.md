@@ -8,24 +8,35 @@
 - [Трекер задач по этапам](docs/TASKS.md)
 - [Архитектура и контейнерная сборка](docs/ARCHITECTURE.md)
 
-## Быстрый старт (только Podman на хосте)
+## Быстрый старт (только Podman и Make на хосте)
+
+Список всех целей и текущих переменных:
+
+```bash
+make help
+```
 
 1. Собрать контейнер со всеми зависимостями (Godot 4.3, export templates, `godot-cpp`, компилятор C++):
 
 ```bash
-./scripts/build-toolchain.sh
+make toolchain
 ```
 
-2. Собрать C++ GDExtension и экспортировать бинарник для хоста:
+2. Собрать C++ GDExtension и экспортировать бинарник для хоста (образ тулчейна соберётся автоматически, если отсутствует):
 
 ```bash
-./scripts/build.sh release
+make build        # release (по умолчанию)
+make debug        # debug-сборка (или make build MODE=debug)
 ```
 
-3. Запустить на хосте:
+3. Проверить зависимости, тесты и запустить на хосте:
 
 ```bash
-./dist/syndwars-godot.x86_64
-# или headless smoke-test:
-./dist/syndwars-godot.x86_64 --headless --quit-after 3
+make test         # C++ unit-тесты парсеров + Godot headless-тесты (--test-phase1)
+make check        # ldd + headless smoke-test
+make smoke        # только headless smoke-test (--headless --quit-after 3)
+make run          # запуск бинарника на хосте
+make clean        # очистка dist/, gdext/build/, project/.godot/ и .so
 ```
+
+Под капотом `Makefile` вызывает `./scripts/build-toolchain.sh` и `./scripts/build.sh`.

@@ -21,13 +21,13 @@
 
 ## Фаза 1 — C++ парсеры форматов и загрузка карты (`MAP001.MAD`)
 
-- [ ] **1.1.** Реализовать в C++ (`gdext`) чтение палитр (`pal0.dat` / `engine-std.pal`) и распаковку/конвертацию текстур `tex00..05.dat` в RGBA `Image`/`ImageTexture` + базовые emission-маски.
-- [ ] **1.2.** Реализовать C++ парсер `MAP001.MAD` (`MyMapElement` 128×128, `SingleFloorTexture`, `SingleObject`, `SingleObjectFace3/4`, `SinglePoint`, `Normal`, `SingleTexture`).
-- [ ] **1.3.** Реализовать C++ парсер `QuickLight` / `FullLight` и `TrafficNode` из `.MAD`.
-- [ ] **1.4.** Реализовать парсер 3D-примитивов техники `qdata/primveh.obj`.
-- [ ] **1.5.** Реализовать парсер спавнов и объектов уровня `C001L001.DAT` + чтение базовых параметров из `conf/weapons.ini`, `conf/people.ini`.
-- [ ] **1.6.** Реализовать загрузчик спрайтов и анимаций персонажей из `assets/gfx/engine_sprites-32/` (агент, гражданский, полиция, враги; 8 ракурсов).
-- [ ] **1.7.** Написать unit/smoke проверки парсеров (в C++/headless) на `MAP001.MAD` и `C001L001.DAT`.
+- [x] **1.1.** Реализовать в C++ (`gdext`) чтение палитр (`pal0.dat` / `engine-std.pal`) и распаковку/конвертацию текстур `tex00..05.dat` в RGBA `Image`/`ImageTexture` + базовые emission-маски.
+- [x] **1.2.** Реализовать C++ парсер `MAP001.MAD` (`MyMapElement` 128×128, `SingleFloorTexture`, `SingleObject`, `SingleObjectFace3/4`, `SinglePoint`, `Normal`, `SingleTexture`).
+- [x] **1.3.** Реализовать C++ парсер `QuickLight` / `FullLight` и `TrafficNode` из `.MAD`.
+- [x] **1.4.** Реализовать парсер 3D-примитивов техники `qdata/primveh.obj`.
+- [x] **1.5.** Реализовать парсер спавнов и объектов уровня `C001L001.DAT` + чтение базовых параметров из `conf/weapons.ini`, `conf/people.ini`.
+- [x] **1.6.** Реализовать загрузчик спрайтов и анимаций персонажей из `assets/gfx/engine_sprites-32/` (агент, гражданский, полиция, враги; 8 ракурсов).
+- [x] **1.7.** Написать unit/smoke проверки парсеров (в C++/headless) на `MAP001.MAD` и `C001L001.DAT`.
 
 ---
 

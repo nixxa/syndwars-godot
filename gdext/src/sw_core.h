@@ -3,6 +3,7 @@
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 namespace syndwars {
@@ -19,6 +20,34 @@ public:
 
     godot::String get_banner() const;
     godot::Dictionary inspect_mad_file(const godot::String &path) const;
+    godot::Dictionary parse_mad_file(const godot::String &path) const;
+    godot::Dictionary parse_mad_lights_and_traffic(const godot::String &path) const;
+    godot::Dictionary parse_primveh_file(const godot::String &path) const;
+    godot::Dictionary parse_level_file(const godot::String &path) const;
+    godot::Dictionary load_weapons_config(const godot::String &path) const;
+    godot::Dictionary load_people_config(const godot::String &path) const;
+
+    godot::Dictionary list_character_sprite_sets(const godot::String &sprites_root) const;
+    godot::Dictionary load_character_sprites(
+        const godot::String &sprites_root,
+        const godot::String &character_name,
+        const godot::PackedStringArray &anim_filter = godot::PackedStringArray(),
+        bool create_textures = true
+    ) const;
+
+    godot::Dictionary load_palette(const godot::String &path) const;
+    godot::Dictionary load_texture_page(
+        const godot::String &tex_path,
+        const godot::String &pal_path,
+        bool transparent_zero = true,
+        bool create_textures = true
+    ) const;
+    godot::Dictionary load_texture_pack(
+        const godot::String &data_dir,
+        const godot::String &pal_path,
+        bool transparent_zero = true,
+        bool create_textures = true
+    ) const;
 };
 
 } // namespace syndwars
