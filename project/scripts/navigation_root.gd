@@ -1,5 +1,7 @@
 extends Node3D
 
+signal chunk_rebaked(cx: int, cz: int, polygons: int, bake_ms: float)
+
 const CHUNK_SIZE_M: float = 64.0
 const GRID_CHUNKS: int = 8
 const NAV_BORDER_M: float = 2.0
@@ -14,8 +16,18 @@ var _debug_meshes: Dictionary = {}
 var _debug_visible: bool = false
 var _debug_mat: StandardMaterial3D = null
 
+var _generation: int = 0
+var _inflight_chunks: Dictionary = {}
+var _queued_chunks: Dictionary = {}
+var _async_bakes_started: int = 0
+var _async_bakes_completed: int = 0
+var _last_async_bake_ms: float = 0.0
+var _is_headless: bool = false
+
 
 func _ready() -> void:
+	_is_headless = DisplayServer.get_name() == "headless"
+
 	_debug_root = Node3D.new()
 	_debug_root.name = "NavDebug"
 	_debug_root.visible = false
@@ -26,6 +38,12 @@ func _ready() -> void:
 	_debug_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_debug_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_debug_mat.albedo_color = Color(0.10, 0.88, 1.0, 0.30)
+
+
+func _exit_tree() -> void:
+	_generation += 1
+	_inflight_chunks.clear()
+	_queued_chunks.clear()
 
 
 func _chunk_bake_aabb(cx: int, cz: int) -> AABB:
@@ -61,7 +79,7 @@ func _collect_source_geometry_for_bounds(bounds: AABB) -> NavigationMeshSourceGe
 	if _terrain_root != null:
 		for chunk_child in _terrain_root.get_children():
 			var c_node := chunk_child as Node3D
-			if c_node == null or not c_node.name.begins_with("Chunk_"):
+			if c_node == null or c_node.is_queued_for_deletion() or not c_node.name.begins_with("Chunk_"):
 				continue
 			var parts: PackedStringArray = c_node.name.split("_")
 			if parts.size() >= 3:
@@ -75,10 +93,10 @@ func _collect_source_geometry_for_bounds(bounds: AABB) -> NavigationMeshSourceGe
 					continue
 
 			var body := c_node.get_node_or_null("TerrainBody") as StaticBody3D
-			if body == null:
+			if body == null or body.is_queued_for_deletion():
 				continue
 			var col := body.get_node_or_null("TerrainCollider") as CollisionShape3D
-			if col == null or not (col.shape is ConcavePolygonShape3D):
+			if col == null or col.disabled or not (col.shape is ConcavePolygonShape3D):
 				continue
 			var faces: PackedVector3Array = (col.shape as ConcavePolygonShape3D).get_faces()
 			if not faces.is_empty():
@@ -87,7 +105,7 @@ func _collect_source_geometry_for_bounds(bounds: AABB) -> NavigationMeshSourceGe
 	if _buildings_root != null:
 		for b_child in _buildings_root.get_children():
 			var b_node := b_child as Node3D
-			if b_node == null:
+			if b_node == null or b_node.is_queued_for_deletion():
 				continue
 			var mi := b_node.get_node_or_null("BuildingMesh") as MeshInstance3D
 			if mi != null and mi.mesh != null:
@@ -97,10 +115,10 @@ func _collect_source_geometry_for_bounds(bounds: AABB) -> NavigationMeshSourceGe
 					continue
 
 			var body := b_node.get_node_or_null("BuildingBody") as StaticBody3D
-			if body == null:
+			if body == null or body.is_queued_for_deletion():
 				continue
 			var col := body.get_node_or_null("BuildingCollider") as CollisionShape3D
-			if col == null or not (col.shape is ConcavePolygonShape3D):
+			if col == null or col.disabled or not (col.shape is ConcavePolygonShape3D):
 				continue
 			var faces: PackedVector3Array = (col.shape as ConcavePolygonShape3D).get_faces()
 			if not faces.is_empty():
@@ -110,7 +128,7 @@ func _collect_source_geometry_for_bounds(bounds: AABB) -> NavigationMeshSourceGe
 
 
 func _update_chunk_debug_mesh(cx: int, cz: int, nm: NavigationMesh) -> void:
-	if _debug_root == null or not _debug_visible:
+	if _is_headless or _debug_root == null or not _debug_visible:
 		return
 	var key := Vector2i(cx, cz)
 	if _debug_meshes.has(key):
@@ -184,6 +202,12 @@ func _bake_single_chunk(cx: int, cz: int) -> Dictionary:
 func build_from_scene(terrain_root: Node3D, buildings_root: Node3D) -> Dictionary:
 	_terrain_root = terrain_root
 	_buildings_root = buildings_root
+	_generation += 1
+	_inflight_chunks.clear()
+	_queued_chunks.clear()
+	_async_bakes_started = 0
+	_async_bakes_completed = 0
+	_last_async_bake_ms = 0.0
 
 	for key in _regions.keys():
 		var r := _regions[key] as Node
@@ -238,7 +262,66 @@ func rebake_chunk(cx: int, cz: int) -> Dictionary:
 	return _bake_single_chunk(cx, cz)
 
 
-func rebake_world_area(world_pos: Vector3, radius_m: float = 8.0) -> Dictionary:
+func rebake_chunk_async(cx: int, cz: int) -> Dictionary:
+	var key := Vector2i(cx, cz)
+	if cx < 0 or cx >= GRID_CHUNKS or cz < 0 or cz >= GRID_CHUNKS or not _regions.has(key):
+		return {"ok": false, "cx": cx, "cz": cz, "async": true, "queued": false, "collect_ms": 0.0}
+
+	if _inflight_chunks.has(key):
+		_queued_chunks[key] = true
+		return {"ok": true, "cx": cx, "cz": cz, "async": true, "queued": true, "collect_ms": 0.0}
+
+	if not is_inside_tree():
+		var sync_res: Dictionary = _bake_single_chunk(cx, cz)
+		sync_res["async"] = false
+		sync_res["queued"] = false
+		sync_res["collect_ms"] = float(sync_res.get("bake_ms", 0.0))
+		return sync_res
+
+	var t0: int = Time.get_ticks_usec()
+	_inflight_chunks[key] = true
+	var nm: NavigationMesh = _create_chunk_navmesh(cx, cz)
+	var sg: NavigationMeshSourceGeometryData3D = _collect_source_geometry_for_bounds(nm.filter_baking_aabb)
+	var collect_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	_async_bakes_started += 1
+	NavigationServer3D.bake_from_source_geometry_data_async(
+		nm,
+		sg,
+		_on_async_chunk_baked.bind(cx, cz, nm, _generation, t0)
+	)
+	return {
+		"ok": true,
+		"cx": cx,
+		"cz": cz,
+		"async": true,
+		"queued": false,
+		"collect_ms": collect_ms,
+	}
+
+
+func _on_async_chunk_baked(cx: int, cz: int, nm: NavigationMesh, gen: int, t0: int) -> void:
+	if gen != _generation or not is_inside_tree():
+		return
+
+	var key := Vector2i(cx, cz)
+	_inflight_chunks.erase(key)
+	_async_bakes_completed += 1
+	var elapsed_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	_last_async_bake_ms = elapsed_ms
+
+	if _regions.has(key):
+		var region := _regions[key] as NavigationRegion3D
+		if is_instance_valid(region):
+			region.navigation_mesh = nm
+		_update_chunk_debug_mesh(cx, cz, nm)
+		chunk_rebaked.emit(cx, cz, nm.get_polygon_count(), elapsed_ms)
+
+	if _queued_chunks.has(key):
+		_queued_chunks.erase(key)
+		rebake_chunk_async(cx, cz)
+
+
+func rebake_world_area(world_pos: Vector3, radius_m: float = 8.0, use_async: bool = true) -> Dictionary:
 	var t0: int = Time.get_ticks_usec()
 	var margin: float = maxf(radius_m, 0.0) + NAV_BORDER_M
 	var min_cx: int = clampi(int(floor((world_pos.x - margin) / CHUNK_SIZE_M)), 0, GRID_CHUNKS - 1)
@@ -247,17 +330,33 @@ func rebake_world_area(world_pos: Vector3, radius_m: float = 8.0) -> Dictionary:
 	var max_cz: int = clampi(int(floor((world_pos.z + margin) / CHUNK_SIZE_M)), 0, GRID_CHUNKS - 1)
 
 	var rebaked: int = 0
+	var queued: int = 0
 	for cz in range(min_cz, max_cz + 1):
 		for cx in range(min_cx, max_cx + 1):
-			var r_res: Dictionary = rebake_chunk(cx, cz)
+			var r_res: Dictionary = rebake_chunk_async(cx, cz) if use_async else rebake_chunk(cx, cz)
 			if bool(r_res.get("ok", false)):
 				rebaked += 1
+			if bool(r_res.get("queued", false)):
+				queued += 1
 
 	var total_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	return {
 		"ok": rebaked > 0,
+		"async": use_async,
 		"rebaked_chunks": rebaked,
+		"queued_chunks": queued,
 		"total_ms": total_ms,
+	}
+
+
+func get_async_stats() -> Dictionary:
+	return {
+		"inflight": _inflight_chunks.size(),
+		"queued": _queued_chunks.size(),
+		"started": _async_bakes_started,
+		"completed": _async_bakes_completed,
+		"last_bake_ms": _last_async_bake_ms,
+		"generation": _generation,
 	}
 
 

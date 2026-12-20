@@ -3,7 +3,7 @@ SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
 MODE ?= release
-IMAGE_NAME ?= syndwars-godot-builder:4.3
+IMAGE_NAME ?= syndwars-godot-builder:4.6.3
 PODMAN ?= podman
 BINARY := dist/syndwars-godot.x86_64
 SMOKE_XDG_DIR ?= /tmp/syndwars-godot-smoke
@@ -81,7 +81,7 @@ test-cpp: ensure-toolchain ## Build and run standalone C++ parser unit tests in 
 		-v "$(CURDIR):/workspace" \
 		-w /workspace/gdext \
 		"$(IMAGE_NAME)" \
-		bash -c 'mkdir -p build && g++ -std=c++17 -Wall -Wextra -Isrc tests/test_parsers.cpp src/mad_parser.cpp src/primveh_parser.cpp src/level_parser.cpp src/conf_parser.cpp -o build/test_parsers && ./build/test_parsers /workspace/assets'
+		bash -c 'mkdir -p build && g++ -std=c++17 -Wall -Wextra -Isrc tests/test_parsers.cpp src/mad_parser.cpp src/primveh_parser.cpp src/level_parser.cpp src/conf_parser.cpp src/map_blueprint.cpp -o build/test_parsers && ./build/test_parsers /workspace/assets'
 
 test-headless: ## Run Godot headless Phase 1 parser assertion tests on host
 	@if [ ! -x "$(BINARY)" ]; then \

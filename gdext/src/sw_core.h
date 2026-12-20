@@ -41,6 +41,14 @@ public:
         float tile_size_m = 4.0f
     ) const;
 
+    godot::Dictionary build_terrain_v2_chunks(
+        const godot::String &mad_path,
+        int chunk_tiles = 16,
+        float tile_size_m = 4.0f,
+        int height_smooth_passes = 2,
+        int splat_blur_passes = 1
+    ) const;
+
     godot::Dictionary build_map_objects(
         const godot::String &mad_path,
         float tile_size_m = 4.0f,
@@ -50,6 +58,15 @@ public:
     godot::Dictionary build_primveh_meshes(
         const godot::String &primveh_path,
         float tile_size_m = 4.0f
+    ) const;
+
+    godot::Dictionary build_map_blueprint(
+        const godot::String &mad_path,
+        const godot::String &level_path = godot::String(),
+        float tile_size_m = 4.0f,
+        int height_smooth_passes = 2,
+        int splat_blur_passes = 1,
+        bool create_textures = true
     ) const;
 
     godot::Dictionary load_palette(const godot::String &path) const;

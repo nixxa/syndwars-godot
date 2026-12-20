@@ -9,6 +9,7 @@
 #include "conf_parser.h"
 #include "level_parser.h"
 #include "mad_parser.h"
+#include "map_blueprint.h"
 #include "primveh_parser.h"
 
 namespace fs = std::filesystem;
@@ -184,7 +185,9 @@ void test_c001l001_dat(const fs::path &assets_root) {
     CHECK_EQ(lvl.agent_count, 14);
     CHECK_EQ(lvl.sthings.size(), size_t(1));
     CHECK_EQ(lvl.command_count, uint16_t(687));
+    CHECK_EQ(lvl.commands.size(), size_t(687));
     CHECK_EQ(lvl.objective_count, uint16_t(1));
+    CHECK_EQ(lvl.objectives.size(), size_t(1));
     CHECK_EQ(lvl.unique_id, uint16_t(1250));
     CHECK_EQ(lvl.cam_yaw, int32_t(252948));
 
@@ -261,6 +264,131 @@ void test_primveh_negative_and_conf() {
     fs::remove(ppl_ini);
 }
 
+void test_map_blueprint(const fs::path &assets_root) {
+    const fs::path mad1_path = assets_root / "levels" / "MAPS" / "MAP001.MAD";
+    const fs::path lvl1_path = assets_root / "levels" / "LEVELS" / "C001L001.DAT";
+    const fs::path mad2_path = assets_root / "levels" / "MAPS" / "MAP002.MAD";
+
+    syndwars::MadMapData mad1;
+    syndwars::LevelData lvl1;
+    std::string error;
+    CHECK(syndwars::load_mad_file(mad1_path.string(), mad1, error));
+    CHECK(syndwars::load_level_file(lvl1_path.string(), lvl1, error));
+
+    syndwars::MapBlueprintConfig cfg;
+    syndwars::MapBlueprintData bp1;
+    CHECK(syndwars::build_map_blueprint(mad1, &lvl1, cfg, bp1, error));
+    if (!error.empty()) {
+        std::cerr << "  blueprint error: " << error << "\n";
+    }
+
+    CHECK_EQ(bp1.grid_width, 128);
+    CHECK_EQ(bp1.grid_height, 128);
+    CHECK_EQ(bp1.raw_heights_m.size(), size_t(16384));
+    CHECK_EQ(bp1.smooth_heights_m.size(), size_t(16384));
+    CHECK_EQ(bp1.surface_categories.size(), size_t(16384));
+    CHECK_EQ(bp1.splat_rgba.size(), size_t(16384 * 4));
+    CHECK_EQ(bp1.buildings.size(), size_t(214));
+    CHECK_EQ(bp1.lights.size(), size_t(173));
+    CHECK_EQ(bp1.traffic_nodes.size(), size_t(215));
+    CHECK(bp1.has_level_data);
+    CHECK_EQ(bp1.spawns.size(), size_t(218));
+    CHECK_EQ(bp1.commands.size(), size_t(687));
+    CHECK_EQ(bp1.objectives.size(), size_t(1));
+
+    int cat_sum = 0;
+    for (int c = 0; c < syndwars::kSurfaceCategoryCount; ++c) {
+        cat_sum += bp1.category_counts[static_cast<size_t>(c)];
+    }
+    CHECK_EQ(cat_sum, 16384);
+
+    bool splat_sums_ok = true;
+    for (size_t i = 0; i < 16384; ++i) {
+        const int s = static_cast<int>(bp1.splat_rgba[i * 4])
+            + static_cast<int>(bp1.splat_rgba[i * 4 + 1])
+            + static_cast<int>(bp1.splat_rgba[i * 4 + 2])
+            + static_cast<int>(bp1.splat_rgba[i * 4 + 3]);
+        if (s != 255) {
+            splat_sums_ok = false;
+            break;
+        }
+    }
+    CHECK(splat_sums_ok);
+
+    bool buildings_valid = true;
+    int canal_bridges_matched = 0;
+    int ped_ramps_matched = 0;
+    bool gate_arch_matched = false;
+    for (const syndwars::BuildingFootprint &b : bp1.buildings) {
+        if (b.max_x < b.min_x || b.max_y < b.min_y || b.max_z < b.min_z
+            || b.archetype.empty() || b.floor_count < 1 || b.face_count <= 0) {
+            buildings_valid = false;
+            break;
+        }
+        if (b.object_index == 50 && b.archetype == "gate_arch") {
+            gate_arch_matched = true;
+        }
+        if (b.object_index == 62 || b.object_index == 63 || b.object_index == 65
+            || b.object_index == 66 || b.object_index == 67 || b.object_index == 68
+            || b.object_index == 167 || b.object_index == 168 || b.object_index == 169
+            || b.object_index == 170) {
+            if (b.archetype == "bridge_or_overpass") {
+                ++canal_bridges_matched;
+            }
+        }
+        if (b.object_index == 148 || b.object_index == 156) {
+            if (b.archetype == "bridge_ramp") {
+                ++ped_ramps_matched;
+            }
+        }
+    }
+    CHECK(buildings_valid);
+    CHECK(gate_arch_matched);
+    CHECK_EQ(canal_bridges_matched, 10);
+    CHECK_EQ(ped_ramps_matched, 2);
+
+    bool traffic_links_valid = true;
+    int total_resolved_neighbors = 0;
+    for (const syndwars::BlueprintTrafficNode &tn : bp1.traffic_nodes) {
+        for (int n : tn.neighbor_nodes) {
+            if (n < 1 || n > static_cast<int>(bp1.traffic_nodes.size())) {
+                traffic_links_valid = false;
+                break;
+            }
+            ++total_resolved_neighbors;
+        }
+        if (!traffic_links_valid) {
+            break;
+        }
+    }
+    CHECK(traffic_links_valid);
+    CHECK(total_resolved_neighbors > 0);
+
+    // height_smooth_passes == 0 must preserve raw heights identically.
+    syndwars::MapBlueprintConfig raw_cfg;
+    raw_cfg.height_smooth_passes = 0;
+    syndwars::MapBlueprintData bp1_raw;
+    CHECK(syndwars::build_map_blueprint(mad1, nullptr, raw_cfg, bp1_raw, error));
+    CHECK(!bp1_raw.has_level_data);
+    CHECK(bp1_raw.smooth_heights_m == bp1_raw.raw_heights_m);
+
+    // Second map without level data (verifies cross-map reusability).
+    syndwars::MadMapData mad2;
+    CHECK(syndwars::load_mad_file(mad2_path.string(), mad2, error));
+    syndwars::MapBlueprintData bp2;
+    CHECK(syndwars::build_map_blueprint(mad2, nullptr, cfg, bp2, error));
+    CHECK(!bp2.has_level_data);
+    CHECK(!bp2.buildings.empty());
+
+    // Negative check: invalid tile_size_m and empty MAD.
+    syndwars::MapBlueprintConfig bad_cfg;
+    bad_cfg.tile_size_m = 0.0f;
+    syndwars::MapBlueprintData bp_bad;
+    CHECK(!syndwars::build_map_blueprint(mad1, nullptr, bad_cfg, bp_bad, error));
+    syndwars::MadMapData empty_mad;
+    CHECK(!syndwars::build_map_blueprint(empty_mad, nullptr, cfg, bp_bad, error));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -271,6 +399,7 @@ int main(int argc, char **argv) {
     test_all_mad_maps(assets_root);
     test_c001l001_dat(assets_root);
     test_primveh_negative_and_conf();
+    test_map_blueprint(assets_root);
 
     std::cout << "[C++ TEST] passed=" << g_passed << " failed=" << g_failed << "\n";
     return (g_failed == 0) ? 0 : 1;

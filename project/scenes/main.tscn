@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/terrain_root.gd" id="2_terrain"]
@@ -11,6 +11,9 @@
 [ext_resource type="Script" path="res://scripts/squad_controller.gd" id="9_squad"]
 [ext_resource type="Script" path="res://scripts/weapon_system.gd" id="10_weapons"]
 [ext_resource type="Script" path="res://scripts/destruction_controller.gd" id="11_destruction"]
+[ext_resource type="Script" path="res://scripts/render_pipeline_controller.gd" id="12_render_pipeline"]
+[ext_resource type="Script" path="res://scripts/perf_profiler.gd" id="13_perf_profiler"]
+[ext_resource type="Script" path="res://scripts/street_props_root.gd" id="14_street_props"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -28,18 +31,26 @@ current = true
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 120, 0)
-light_color = Color(0.32, 0.44, 0.68, 1)
-light_energy = 0.42
+light_color = Color(0.62, 0.74, 0.92, 1)
+light_energy = 1.05
+light_bake_mode = 1
 shadow_enabled = true
 shadow_bias = 0.08
 shadow_normal_bias = 1.6
 shadow_blur = 1.5
-shadow_opacity = 1.0
+shadow_opacity = 0.78
 directional_shadow_mode = 1
 directional_shadow_split_1 = 0.25
-directional_shadow_blend_splits = true
+directional_shadow_blend_splits = false
 directional_shadow_fade_start = 0.85
-directional_shadow_max_distance = 320.0
+directional_shadow_max_distance = 140.0
+
+[node name="CityLightmapGI" type="LightmapGI" parent="."]
+quality = 1
+bounces = 2
+directional = true
+use_denoiser = true
+environment_mode = 1
 
 [node name="Atmosphere" type="Node3D" parent="."]
 script = ExtResource("5_atmosphere")
@@ -49,6 +60,9 @@ script = ExtResource("2_terrain")
 
 [node name="BuildingsRoot" type="Node3D" parent="."]
 script = ExtResource("3_buildings")
+
+[node name="StreetPropsRoot" type="Node3D" parent="."]
+script = ExtResource("14_street_props")
 
 [node name="NavigationRoot" type="Node3D" parent="."]
 script = ExtResource("8_navigation")
@@ -68,6 +82,9 @@ script = ExtResource("11_destruction")
 [node name="VisualModeController" type="Node" parent="."]
 script = ExtResource("7_visual_mode")
 
+[node name="RenderPipelineController" type="Node" parent="."]
+script = ExtResource("12_render_pipeline")
+
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="StatusLabel" type="Label" parent="HUD"]
@@ -76,3 +93,15 @@ offset_top = 16.0
 offset_right = 920.0
 offset_bottom = 240.0
 text = "Initializing SWCore..."
+
+[node name="PerfProfiler" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -336.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 190.0
+grow_horizontal = 0
+script = ExtResource("13_perf_profiler")

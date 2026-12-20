@@ -28,6 +28,8 @@ func _sample_ground_y(heightmap: PackedInt32Array, world_x: float, world_z: floa
 
 
 func _ensure_move_marker() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	if _move_marker != null and is_instance_valid(_move_marker):
 		return
 	_move_marker = MeshInstance3D.new()
@@ -52,7 +54,6 @@ func _ensure_move_marker() -> void:
 func spawn_squad(
 	focus_pos: Vector3,
 	heightmap: PackedInt32Array,
-	agent_sprite_pack: Dictionary,
 	camera_rig_node: Node3D,
 	nav_root_node: Node3D,
 	weapon_system_node: Node3D = null
@@ -67,10 +68,6 @@ func spawn_squad(
 	_weapon_system = weapon_system_node
 	_ensure_move_marker()
 
-	if agent_sprite_pack.is_empty():
-		return {"ok": false, "agents": 0, "selected": 0, "weapon": "none"}
-
-	var cam_ref: Camera3D = _camera_rig.camera if _camera_rig != null else null
 	var has_nav_map: bool = is_inside_tree() and get_world_3d() != null
 	var nav_map: RID = get_world_3d().navigation_map if has_nav_map else RID()
 
@@ -85,7 +82,7 @@ func spawn_squad(
 		var unit := CharacterBody3D.new()
 		unit.set_script(AgentUnitScript)
 		add_child(unit)
-		unit.setup(i, raw_pos, agent_sprite_pack, cam_ref)
+		unit.setup(i, raw_pos)
 		unit.set_selected(true)
 		unit.died.connect(_on_agent_died)
 		_agents.append(unit)
@@ -205,18 +202,6 @@ func _find_agent_near(world_pos: Vector3, max_radius_m: float = 1.9) -> int:
 			best_dist_sq = d2
 			best_idx = i
 	return best_idx
-
-
-func set_proxy_3d_mode(enabled: bool) -> void:
-	for item in _agents:
-		if is_instance_valid(item):
-			item.set_proxy_3d_mode(enabled)
-
-
-func set_sprites_shaded(enabled: bool) -> void:
-	for item in _agents:
-		if is_instance_valid(item):
-			item.set_sprites_shaded(enabled)
 
 
 func get_squad_hud_line() -> String:

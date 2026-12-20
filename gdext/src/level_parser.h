@@ -59,6 +59,46 @@ struct LevelSimpleThing {
     int16_t start_frame = 0;
 };
 
+struct LevelCommand {
+    int16_t next = 0;
+    int16_t other_thing = 0;
+    int16_t x = 0;
+    int16_t y = 0;
+    int16_t z = 0;
+    uint8_t type = 0;
+    uint8_t sub_type = 0;
+    int16_t field_16 = 0;
+    int16_t arg1 = 0;
+    int16_t arg2 = 0;
+    int16_t time = 0;
+    int16_t my_thing = 0;
+    int16_t parent = 0;
+    uint32_t flags = 0;
+    int16_t field_1c = 0;
+    int16_t field_1e = 0;
+};
+
+struct LevelObjective {
+    uint16_t next = 0;
+    uint8_t map = 0;
+    uint8_t level = 0;
+    uint16_t status = 0;
+    uint16_t type = 0;
+    uint16_t flags = 0;
+    int16_t thing = 0;
+    int16_t x = 0;
+    int16_t y = 0;
+    int16_t z = 0;
+    int16_t radius = 0;
+    uint8_t pri = 0;
+    uint8_t arg2 = 0;
+    uint16_t string_index = 0;
+    uint16_t unique_id = 0;
+    uint8_t obj_text = 0;
+    std::array<uint8_t, 4> field_1b{};
+    uint8_t field_1f = 0;
+};
+
 struct LevelData {
     uint32_t format_version = 0;
     size_t file_size = 0;
@@ -66,6 +106,8 @@ struct LevelData {
 
     std::vector<LevelThingSpawn> things;
     std::vector<LevelSimpleThing> sthings;
+    std::vector<LevelCommand> commands;
+    std::vector<LevelObjective> objectives;
 
     uint16_t command_count = 0;
     uint16_t objective_count = 0;

@@ -8,7 +8,7 @@ if [[ "${MODE}" != "release" && "${MODE}" != "debug" ]]; then
 fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE_NAME="syndwars-godot-builder:4.3"
+IMAGE_NAME="syndwars-godot-builder:4.6.3"
 
 podman run --rm \
     --userns=keep-id \

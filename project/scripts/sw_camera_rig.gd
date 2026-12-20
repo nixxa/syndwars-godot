@@ -1,5 +1,7 @@
 extends Node3D
 
+const PhysicsLayers = preload("res://scripts/physics_layers.gd")
+
 @export var world_size_m: float = 512.0
 @export var min_zoom: float = 12.0
 @export var max_zoom: float = 220.0
@@ -43,6 +45,8 @@ func _ready() -> void:
 
 
 func _setup_cursor_marker() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	_cursor_marker = MeshInstance3D.new()
 	_cursor_marker.name = "CursorMarker"
 	var ring := CylinderMesh.new()
@@ -203,6 +207,7 @@ func raycast_screen_point(screen_pos: Vector2, max_distance: float = 1500.0) -> 
 	var ray_origin := camera.project_ray_origin(screen_pos)
 	var ray_dir := camera.project_ray_normal(screen_pos)
 	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + ray_dir * max_distance)
+	query.collision_mask = PhysicsLayers.MASK_CURSOR_RAY
 	var hit := space_state.intersect_ray(query)
 	if hit.is_empty():
 		return miss

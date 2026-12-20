@@ -88,6 +88,64 @@ bool read_simple_thing(BinaryReader &r, LevelSimpleThing &st) {
     return r.seek(start + kSimpleThingDiskSize);
 }
 
+bool read_level_command(BinaryReader &r, LevelCommand &cmd) {
+    const size_t start = r.position();
+    if (r.remaining() < kCommandDiskSize) {
+        return false;
+    }
+
+    if (!r.read_i16(cmd.next)
+        || !r.read_i16(cmd.other_thing)
+        || !r.read_i16(cmd.x)
+        || !r.read_i16(cmd.y)
+        || !r.read_i16(cmd.z)
+        || !r.read_u8(cmd.type)
+        || !r.read_u8(cmd.sub_type)
+        || !r.read_i16(cmd.field_16)
+        || !r.read_i16(cmd.arg1)
+        || !r.read_i16(cmd.arg2)
+        || !r.read_i16(cmd.time)
+        || !r.read_i16(cmd.my_thing)
+        || !r.read_i16(cmd.parent)
+        || !r.read_u32(cmd.flags)
+        || !r.read_i16(cmd.field_1c)
+        || !r.read_i16(cmd.field_1e)) {
+        return false;
+    }
+
+    return r.position() == (start + kCommandDiskSize);
+}
+
+bool read_level_objective(BinaryReader &r, LevelObjective &obj) {
+    const size_t start = r.position();
+    if (r.remaining() < kObjectiveDiskSize) {
+        return false;
+    }
+
+    if (!r.read_u16(obj.next)
+        || !r.read_u8(obj.map)
+        || !r.read_u8(obj.level)
+        || !r.read_u16(obj.status)
+        || !r.read_u16(obj.type)
+        || !r.read_u16(obj.flags)
+        || !r.read_i16(obj.thing)
+        || !r.read_i16(obj.x)
+        || !r.read_i16(obj.y)
+        || !r.read_i16(obj.z)
+        || !r.read_i16(obj.radius)
+        || !r.read_u8(obj.pri)
+        || !r.read_u8(obj.arg2)
+        || !r.read_u16(obj.string_index)
+        || !r.read_u16(obj.unique_id)
+        || !r.read_u8(obj.obj_text)
+        || !r.read_bytes(obj.field_1b.data(), obj.field_1b.size())
+        || !r.read_u8(obj.field_1f)) {
+        return false;
+    }
+
+    return r.position() == (start + kObjectiveDiskSize);
+}
+
 } // namespace
 
 bool parse_level_from_bytes(const std::vector<uint8_t> &bytes, LevelData &out, std::string &error) {
@@ -135,10 +193,20 @@ bool parse_level_from_bytes(const std::vector<uint8_t> &bytes, LevelData &out, s
         }
     }
 
-    if (!reader.read_u16(out.command_count)
-        || !reader.skip(static_cast<size_t>(out.command_count) * kCommandDiskSize)) {
+    if (!reader.read_u16(out.command_count)) {
+        error = "Unexpected EOF reading command_count in level file";
+        return false;
+    }
+    if (reader.remaining() < static_cast<size_t>(out.command_count) * kCommandDiskSize) {
         error = "Truncated commands section in level file";
         return false;
+    }
+    out.commands.resize(out.command_count);
+    for (uint16_t i = 0; i < out.command_count; ++i) {
+        if (!read_level_command(reader, out.commands[i])) {
+            error = "Truncated Command #" + std::to_string(i);
+            return false;
+        }
     }
 
     if (out.format_version >= 2) {
@@ -199,10 +267,20 @@ bool parse_level_from_bytes(const std::vector<uint8_t> &bytes, LevelData &out, s
     }
 
     if (out.format_version >= 7) {
-        if (!reader.read_u16(out.objective_count)
-            || !reader.skip(static_cast<size_t>(out.objective_count) * kObjectiveDiskSize)) {
+        if (!reader.read_u16(out.objective_count)) {
+            error = "Unexpected EOF reading objective_count in level file";
+            return false;
+        }
+        if (reader.remaining() < static_cast<size_t>(out.objective_count) * kObjectiveDiskSize) {
             error = "Truncated level objectives section";
             return false;
+        }
+        out.objectives.resize(out.objective_count);
+        for (uint16_t i = 0; i < out.objective_count; ++i) {
+            if (!read_level_objective(reader, out.objectives[i])) {
+                error = "Truncated Objective #" + std::to_string(i);
+                return false;
+            }
         }
     }
 

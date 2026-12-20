@@ -2,7 +2,8 @@ extends CharacterBody3D
 
 signal died(agent: Node)
 
-const VisualRigScript = preload("res://scripts/visual_rig.gd")
+const Character3DRigScript = preload("res://scripts/character_3d_rig.gd")
+const PhysicsLayers = preload("res://scripts/physics_layers.gd")
 
 const WEAPONS: Array = [
 	{"slot": 1, "id": "uzi", "name": "Uzi", "type": "bullet", "damage": 18.0, "range": 26.0, "cooldown": 0.15, "spread": 0.025, "max_ammo": 120, "splash_radius": 0.0},
@@ -32,18 +33,20 @@ var _nav_agent: NavigationAgent3D = null
 var _visual_rig: Node3D = null
 var _selection_ring: MeshInstance3D = null
 var _collider: CollisionShape3D = null
+var _safe_velocity: Vector3 = Vector3.ZERO
+var _has_safe_velocity: bool = false
 
 
 func setup(
 	idx: int,
-	spawn_pos: Vector3,
-	sprite_pack: Dictionary,
-	camera_ref: Camera3D
+	spawn_pos: Vector3
 ) -> void:
 	agent_index = idx
 	callsign = "A%d" % (idx + 1)
 	name = "Agent_%s" % callsign
 	position = spawn_pos
+	collision_layer = PhysicsLayers.LAYER_AGENTS
+	collision_mask = PhysicsLayers.MASK_UNIT_MOVE
 	add_to_group("damageable")
 
 	_weapon_states.clear()
@@ -68,36 +71,46 @@ func setup(
 	_nav_agent.name = "NavAgent"
 	_nav_agent.path_desired_distance = 0.65
 	_nav_agent.target_desired_distance = 0.75
-	_nav_agent.radius = 0.5
+	_nav_agent.radius = 0.55
 	_nav_agent.height = 1.75
 	_nav_agent.max_speed = move_speed
+	_nav_agent.avoidance_enabled = true
+	_nav_agent.neighbor_distance = 6.0
+	_nav_agent.max_neighbors = 10
+	_nav_agent.time_horizon_agents = 0.7
+	_nav_agent.time_horizon_obstacles = 0.5
+	_nav_agent.avoidance_layers = 1
+	_nav_agent.avoidance_mask = 1
+	_nav_agent.velocity_computed.connect(_on_safe_velocity_computed)
 	add_child(_nav_agent)
 
 	_visual_rig = Node3D.new()
-	_visual_rig.set_script(VisualRigScript)
-	_visual_rig.name = "VisualRig"
+	_visual_rig.set_script(Character3DRigScript)
+	_visual_rig.name = "Character3DRig"
 	add_child(_visual_rig)
-	_visual_rig.setup("agent", sprite_pack, camera_ref, 0.0)
+	_visual_rig.setup("agent", 0.0)
+	_visual_rig.equip_weapon("uzi")
 	_visual_rig.set_moving(false)
 
-	_selection_ring = MeshInstance3D.new()
-	_selection_ring.name = "SelectionRing"
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.48
-	ring.outer_radius = 0.62
-	ring.rings = 18
-	ring.ring_segments = 6
-	_selection_ring.mesh = ring
-	_selection_ring.scale = Vector3(1.0, 0.15, 1.0)
-	_selection_ring.position = Vector3(0.0, 0.08, 0.0)
-	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.albedo_color = Color(0.15, 0.95, 0.45, 0.92)
-	_selection_ring.material_override = rmat
-	_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_selection_ring.visible = false
-	add_child(_selection_ring)
+	if DisplayServer.get_name() != "headless":
+		_selection_ring = MeshInstance3D.new()
+		_selection_ring.name = "SelectionRing"
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.48
+		ring.outer_radius = 0.62
+		ring.rings = 18
+		ring.ring_segments = 6
+		_selection_ring.mesh = ring
+		_selection_ring.scale = Vector3(1.0, 0.15, 1.0)
+		_selection_ring.position = Vector3(0.0, 0.08, 0.0)
+		var rmat := StandardMaterial3D.new()
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.albedo_color = Color(0.15, 0.95, 0.45, 0.92)
+		_selection_ring.material_override = rmat
+		_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_selection_ring.visible = false
+		add_child(_selection_ring)
 
 
 func set_selected(selected: bool) -> void:
@@ -121,6 +134,9 @@ func select_weapon(slot_idx: int) -> bool:
 	if slot_idx < 0 or slot_idx >= WEAPONS.size():
 		return false
 	active_weapon_slot = slot_idx
+	if _visual_rig != null:
+		var wep: Dictionary = get_active_weapon()
+		_visual_rig.equip_weapon(str(wep.get("id", "uzi")))
 	return true
 
 
@@ -138,6 +154,8 @@ func can_fire() -> bool:
 
 
 func get_muzzle_position() -> Vector3:
+	if _visual_rig != null and is_inside_tree():
+		return _visual_rig.get_weapon_muzzle_world_pos()
 	return global_position + Vector3(0.0, 1.15, 0.0)
 
 
@@ -158,8 +176,10 @@ func consume_shot(aim_pos: Vector3) -> Dictionary:
 	_fire_cooldown = float(wep.get("cooldown", 0.2))
 
 	var aim_flat := Vector3(aim_pos.x - global_position.x, 0.0, aim_pos.z - global_position.z)
-	if aim_flat.length_squared() > 0.01 and _visual_rig != null:
-		_visual_rig.set_facing_yaw(atan2(aim_flat.x, aim_flat.z))
+	if _visual_rig != null:
+		if aim_flat.length_squared() > 0.01:
+			_visual_rig.set_facing_yaw(atan2(aim_flat.x, aim_flat.z))
+		_visual_rig.play_shoot()
 
 	return wep
 
@@ -183,22 +203,20 @@ func apply_damage(amount: float) -> Dictionary:
 		set_selected(false)
 		if _collider != null:
 			_collider.disabled = true
+		if _nav_agent != null:
+			_nav_agent.avoidance_enabled = false
 		if _visual_rig != null:
 			_visual_rig.set_dead(true)
 		killed = true
 		died.emit(self)
+	elif _visual_rig != null:
+		_visual_rig.play_hit()
 
 	return {"absorbed": absorbed, "hp_lost": hp_lost, "killed": killed}
 
 
-func set_proxy_3d_mode(enabled: bool) -> void:
-	if _visual_rig != null:
-		_visual_rig.set_use_3d_proxy(enabled)
-
-
-func set_sprites_shaded(enabled: bool) -> void:
-	if _visual_rig != null:
-		_visual_rig.set_shaded(enabled)
+func get_character_rig() -> Node3D:
+	return _visual_rig
 
 
 func get_status_token() -> String:
@@ -216,6 +234,11 @@ func get_status_token() -> String:
 	]
 
 
+func _on_safe_velocity_computed(safe_vel: Vector3) -> void:
+	_safe_velocity = safe_vel
+	_has_safe_velocity = true
+
+
 func _physics_process(delta: float) -> void:
 	if not is_alive:
 		return
@@ -226,28 +249,30 @@ func _physics_process(delta: float) -> void:
 	if _time_since_damage >= shield_regen_delay and shield < max_shield:
 		shield = minf(max_shield, shield + shield_regen_rate * delta)
 
+	var desired_vel := Vector3.ZERO
 	if _has_move_target and _nav_agent != null:
 		if _nav_agent.is_navigation_finished():
 			_has_move_target = false
-			velocity.x = 0.0
-			velocity.z = 0.0
 			if _visual_rig != null:
 				_visual_rig.set_moving(false)
 		else:
 			var next_pos: Vector3 = _nav_agent.get_next_path_position()
 			var to_next := Vector3(next_pos.x - global_position.x, 0.0, next_pos.z - global_position.z)
 			if to_next.length_squared() > 0.0025:
-				var dir: Vector3 = to_next.normalized()
-				velocity.x = dir.x * move_speed
-				velocity.z = dir.z * move_speed
-				if _visual_rig != null:
-					_visual_rig.set_facing_yaw(atan2(dir.x, dir.z))
-			else:
-				velocity.x = 0.0
-				velocity.z = 0.0
+				desired_vel = to_next.normalized() * move_speed
+
+	if _nav_agent != null and _nav_agent.avoidance_enabled and is_inside_tree():
+		_nav_agent.set_velocity(desired_vel)
+		var move_vel: Vector3 = _safe_velocity if _has_safe_velocity else desired_vel
+		velocity.x = move_vel.x
+		velocity.z = move_vel.z
 	else:
-		velocity.x = 0.0
-		velocity.z = 0.0
+		velocity.x = desired_vel.x
+		velocity.z = desired_vel.z
+
+	var horiz_sq: float = velocity.x * velocity.x + velocity.z * velocity.z
+	if horiz_sq > 0.12 and _visual_rig != null:
+		_visual_rig.set_facing_yaw(atan2(velocity.x, velocity.z))
 
 	if is_on_floor():
 		velocity.y = -0.5

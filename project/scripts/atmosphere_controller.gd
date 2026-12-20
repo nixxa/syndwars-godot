@@ -1,15 +1,17 @@
 extends Node3D
 
+const SHADER_SKETCHY_RAIN = preload("res://shaders/sketchy_rain.gdshader")
+
 const LIGHT_MERGE_RADIUS_M: float = 15.0
-const LIGHT_ACTIVE_RADIUS_M: float = 95.0
-const MAX_ACTIVE_MAP_LIGHTS: int = 24
+const LIGHT_ACTIVE_RADIUS_M: float = 65.0
+const MAX_ACTIVE_MAP_LIGHTS: int = 16
 
 var _world_env: WorldEnvironment = null
 var _env: Environment = null
 var _lights_root: Node3D = null
 var _rain_particles: GPUParticles3D = null
+var _rain_shader_mat: ShaderMaterial = null
 var _follow_target: Node3D = null
-var _modern_enabled: bool = true
 var _rain_enabled: bool = true
 var _lights_enabled: bool = true
 var _glow_enabled: bool = true
@@ -18,6 +20,8 @@ var _last_light_cull_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
 
 
 func _ready() -> void:
+	_rain_shader_mat = ShaderMaterial.new()
+	_rain_shader_mat.shader = SHADER_SKETCHY_RAIN
 	_setup_environment()
 	_lights_root = Node3D.new()
 	_lights_root.name = "MapLights"
@@ -28,31 +32,42 @@ func _ready() -> void:
 func _setup_environment() -> void:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Color(0.012, 0.018, 0.032, 1.0)
+	_env.background_color = Color(0.055, 0.078, 0.118, 1.0)
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color(0.08, 0.12, 0.20, 1.0)
-	_env.ambient_light_energy = 0.09
+	_env.ambient_light_color = Color(0.24, 0.30, 0.40, 1.0)
+	_env.ambient_light_energy = 0.55
 
-	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 0.98
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.tonemap_exposure = 1.12
 
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.40
-	_env.glow_strength = 0.80
-	_env.glow_bloom = 0.14
-	_env.glow_hdr_threshold = 1.05
-	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	_env.set_glow_level(0, 0.0)
-	_env.set_glow_level(1, 1.0)
-	_env.set_glow_level(2, 0.55)
+	_env.glow_normalized = true
+	_env.glow_intensity = 0.35
+	_env.glow_strength = 0.75
+	_env.glow_bloom = 0.0
+	_env.glow_hdr_threshold = 1.55
+	_env.glow_hdr_scale = 2.0
+	_env.glow_hdr_luminance_cap = 8.0
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	_env.set_glow_level(0, 0.55)
+	_env.set_glow_level(1, 0.85)
+	_env.set_glow_level(2, 0.30)
 	_env.set_glow_level(3, 0.0)
 	_env.set_glow_level(4, 0.0)
 	_env.set_glow_level(5, 0.0)
 	_env.set_glow_level(6, 0.0)
 
 	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.025, 0.04, 0.075, 1.0)
-	_env.fog_density = 0.0022
+	_env.fog_light_color = Color(0.085, 0.125, 0.195, 1.0)
+	_env.fog_density = 0.0018
+	_env.fog_height = -5.0
+	_env.fog_height_density = 0.032
+
+	_env.ssao_enabled = false
+	_env.ssil_enabled = false
+	_env.sdfgi_enabled = false
+	_env.ssr_enabled = false
+	_env.volumetric_fog_enabled = false
 
 	_world_env = WorldEnvironment.new()
 	_world_env.name = "WorldEnv"
@@ -61,34 +76,31 @@ func _setup_environment() -> void:
 
 
 func _setup_rain() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	_rain_particles = GPUParticles3D.new()
 	_rain_particles.name = "RainParticles"
-	_rain_particles.amount = 1400
-	_rain_particles.lifetime = 1.2
+	_rain_particles.amount = 900
+	_rain_particles.lifetime = 1.15
 	_rain_particles.preprocess = 0.8
 	_rain_particles.visibility_aabb = AABB(Vector3(-110.0, -90.0, -110.0), Vector3(220.0, 140.0, 220.0))
 
 	var proc := ParticleProcessMaterial.new()
 	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	proc.emission_box_extents = Vector3(80.0, 8.0, 80.0)
-	proc.direction = Vector3(0.06, -1.0, 0.04).normalized()
-	proc.spread = 3.0
-	proc.initial_velocity_min = 44.0
-	proc.initial_velocity_max = 56.0
+	proc.direction = Vector3(0.14, -1.0, 0.08).normalized()
+	proc.spread = 2.5
+	proc.initial_velocity_min = 46.0
+	proc.initial_velocity_max = 58.0
 	proc.gravity = Vector3(0.0, -14.0, 0.0)
 	_rain_particles.process_material = proc
 
 	var streak := QuadMesh.new()
-	streak.size = Vector2(0.02, 0.70)
-	var mat := StandardMaterial3D.new()
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.68, 0.84, 0.98, 0.28)
-	streak.material = mat
+	streak.size = Vector2(0.045, 1.35)
+	streak.material = _rain_shader_mat
 	_rain_particles.draw_pass_1 = streak
 
-	_rain_particles.emitting = _modern_enabled and _rain_enabled and (DisplayServer.get_name() != "headless")
+	_rain_particles.emitting = _rain_enabled and (DisplayServer.get_name() != "headless")
 	add_child(_rain_particles)
 
 
@@ -145,23 +157,24 @@ func spawn_map_lights(full_lights: Array, tile_size_m: float = 4.0) -> int:
 		var light := OmniLight3D.new()
 		light.name = "MapLight_%d" % int(cand["index"])
 		light.position = wp
-		light.omni_range = clampf(9.0 + mag * 0.30, 11.0, 20.0)
-		light.light_energy = clampf(0.70 + mag * 0.045, 0.75, 1.85)
+		light.omni_range = clampf(14.0 + mag * 0.38, 16.0, 28.0)
+		light.omni_attenuation = 1.6
+		light.light_energy = clampf(1.2 + mag * 0.04, 1.4, 2.5)
 		light.shadow_enabled = false
 		light.distance_fade_enabled = true
-		light.distance_fade_begin = 65.0
-		light.distance_fade_length = 25.0
+		light.distance_fade_begin = 140.0
+		light.distance_fade_length = 60.0
 
-		if (spawned % 3) == 0:
-			light.light_color = Color(0.45, 0.82, 1.0, 1.0)
+		if (spawned % 5) == 0:
+			light.light_color = Color(0.20, 0.88, 1.0, 1.0)
 		else:
-			light.light_color = Color(1.0, 0.72, 0.42, 1.0)
+			light.light_color = Color(1.0, 0.66, 0.28, 1.0)
 
 		_lights_root.add_child(light)
 		_map_lights.append(light)
 		spawned += 1
 
-	_lights_root.visible = _modern_enabled and _lights_enabled
+	_lights_root.visible = _lights_enabled
 	_update_active_lights(true)
 	return spawned
 
@@ -210,18 +223,13 @@ func set_follow_target(target: Node3D) -> void:
 
 func _apply_atmosphere_state() -> void:
 	if _env != null:
-		_env.glow_enabled = _modern_enabled and _glow_enabled
-		_env.fog_enabled = _modern_enabled
-		_env.ambient_light_energy = 0.09 if _modern_enabled else 0.95
+		_env.glow_enabled = _glow_enabled
+		_env.fog_enabled = true
+		_env.ambient_light_energy = 0.55
 	if _lights_root != null:
-		_lights_root.visible = _modern_enabled and _lights_enabled
+		_lights_root.visible = _lights_enabled
 	if _rain_particles != null:
-		_rain_particles.emitting = _modern_enabled and _rain_enabled and (DisplayServer.get_name() != "headless")
-
-
-func set_modern_atmosphere(enabled: bool) -> void:
-	_modern_enabled = enabled
-	_apply_atmosphere_state()
+		_rain_particles.emitting = _rain_enabled and (DisplayServer.get_name() != "headless")
 
 
 func set_rain_enabled(enabled: bool) -> void:
@@ -249,6 +257,17 @@ func set_glow_enabled(enabled: bool) -> void:
 
 func is_glow_enabled() -> bool:
 	return _glow_enabled
+
+
+func get_atmosphere_status() -> Dictionary:
+	return {
+		"fog_enabled": _env != null and _env.fog_enabled,
+		"fog_height_density": _env.fog_height_density if _env != null else 0.0,
+		"glow_enabled": _glow_enabled,
+		"rain_enabled": _rain_enabled,
+		"rain_shader_ready": _rain_shader_mat != null and _rain_shader_mat.shader != null,
+		"max_active_lights": MAX_ACTIVE_MAP_LIGHTS,
+	}
 
 
 func _process(_delta: float) -> void:

@@ -1,5 +1,7 @@
 extends Node3D
 
+const PhysicsLayers = preload("res://scripts/physics_layers.gd")
+
 signal weapon_fired(weapon_id: String, origin: Vector3, target: Vector3)
 signal explosion_triggered(world_pos: Vector3, radius_m: float, damage: float, source: Node)
 
@@ -70,6 +72,7 @@ func _raycast_shot(shooter: Node3D, origin: Vector3, dir: Vector3, max_range: fl
 	if space == null:
 		return {"hit": false, "position": end_pos, "normal": Vector3.UP, "collider": null}
 	var query := PhysicsRayQueryParameters3D.create(origin, end_pos)
+	query.collision_mask = PhysicsLayers.MASK_PROJECTILE_HIT
 	if shooter is CollisionObject3D:
 		query.exclude = [(shooter as CollisionObject3D).get_rid()]
 	var hit: Dictionary = space.intersect_ray(query)
@@ -133,27 +136,32 @@ func _spawn_sparks(pos: Vector3, normal: Vector3, count: int, mat: Material, spe
 		})
 
 
-func _detonate_explosion(pos: Vector3, radius_m: float, damage: float, source: Node) -> void:
-	var fb := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.75
-	sph.height = 1.5
-	sph.radial_segments = 12
-	sph.rings = 6
-	fb.mesh = sph
-	fb.material_override = _fireball_mat
-	fb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(fb)
-	fb.global_position = pos
-	_fireballs.append({"node": fb, "age": 0.0, "lifetime": 0.38, "max_scale": radius_m * 0.95})
+func trigger_secondary_explosion(pos: Vector3, radius_m: float, damage: float, source: Node = null) -> void:
+	_detonate_explosion(pos, radius_m, damage, source)
 
-	_spawn_flash_light(pos + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.62, 0.20), 5.0, 22.0, 0.32)
-	_spawn_sparks(pos, Vector3.UP, 14, _spark_bullet_mat, Vector2(6.0, 18.0))
+
+func _detonate_explosion(pos: Vector3, radius_m: float, damage: float, source: Node) -> void:
+	if DisplayServer.get_name() != "headless":
+		var fb := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.75
+		sph.height = 1.5
+		sph.radial_segments = 12
+		sph.rings = 6
+		fb.mesh = sph
+		fb.material_override = _fireball_mat
+		fb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(fb)
+		fb.global_position = pos
+		_fireballs.append({"node": fb, "age": 0.0, "lifetime": 0.38, "max_scale": radius_m * 0.95})
+
+		_spawn_flash_light(pos + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.62, 0.20), 5.0, 22.0, 0.32)
+		_spawn_sparks(pos, Vector3.UP, 14, _spark_bullet_mat, Vector2(6.0, 18.0))
 
 	if is_inside_tree():
 		var r_sq: float = radius_m * radius_m
 		for target in get_tree().get_nodes_in_group("damageable"):
-			if not is_instance_valid(target) or not (target is Node3D):
+			if not is_instance_valid(target) or target == source or not (target is Node3D):
 				continue
 			var t3d := target as Node3D
 			var dist_sq: float = t3d.global_position.distance_squared_to(pos)

@@ -19,6 +19,8 @@
 #include "conf_parser.h"
 #include "level_parser.h"
 #include "mad_parser.h"
+#include "map_blueprint.h"
+#include "map_blueprint_godot.h"
 #include "palette_texture.h"
 #include "primveh_builder.h"
 #include "primveh_parser.h"
@@ -112,6 +114,21 @@ void SWCore::_bind_methods() {
         DEFVAL(4.0f)
     );
     godot::ClassDB::bind_method(
+        godot::D_METHOD(
+            "build_terrain_v2_chunks",
+            "mad_path",
+            "chunk_tiles",
+            "tile_size_m",
+            "height_smooth_passes",
+            "splat_blur_passes"
+        ),
+        &SWCore::build_terrain_v2_chunks,
+        DEFVAL(16),
+        DEFVAL(4.0f),
+        DEFVAL(2),
+        DEFVAL(1)
+    );
+    godot::ClassDB::bind_method(
         godot::D_METHOD("build_map_objects", "mad_path", "tile_size_m", "build_collisions"),
         &SWCore::build_map_objects,
         DEFVAL(4.0f),
@@ -121,6 +138,23 @@ void SWCore::_bind_methods() {
         godot::D_METHOD("build_primveh_meshes", "primveh_path", "tile_size_m"),
         &SWCore::build_primveh_meshes,
         DEFVAL(4.0f)
+    );
+    godot::ClassDB::bind_method(
+        godot::D_METHOD(
+            "build_map_blueprint",
+            "mad_path",
+            "level_path",
+            "tile_size_m",
+            "height_smooth_passes",
+            "splat_blur_passes",
+            "create_textures"
+        ),
+        &SWCore::build_map_blueprint,
+        DEFVAL(godot::String()),
+        DEFVAL(4.0f),
+        DEFVAL(2),
+        DEFVAL(1),
+        DEFVAL(true)
     );
     godot::ClassDB::bind_method(godot::D_METHOD("load_palette", "path"), &SWCore::load_palette);
     godot::ClassDB::bind_method(
@@ -530,6 +564,30 @@ godot::Dictionary SWCore::build_terrain_chunks(
     return build_terrain_chunks_dict(mad, chunk_tiles, tile_size_m);
 }
 
+godot::Dictionary SWCore::build_terrain_v2_chunks(
+    const godot::String &mad_path,
+    int chunk_tiles,
+    float tile_size_m,
+    int height_smooth_passes,
+    int splat_blur_passes
+) const {
+    MadMapData mad;
+    std::string error;
+    if (!load_mad_file(mad_path.utf8().get_data(), mad, error)) {
+        godot::Dictionary result;
+        result["ok"] = false;
+        result["error"] = godot::String(error.c_str());
+        return result;
+    }
+    return build_terrain_v2_chunks_dict(
+        mad,
+        chunk_tiles,
+        tile_size_m,
+        height_smooth_passes,
+        splat_blur_passes
+    );
+}
+
 godot::Dictionary SWCore::build_map_objects(
     const godot::String &mad_path,
     float tile_size_m,
@@ -559,6 +617,54 @@ godot::Dictionary SWCore::build_primveh_meshes(
         return result;
     }
     return build_primveh_meshes_dict(pv, tile_size_m);
+}
+
+godot::Dictionary SWCore::build_map_blueprint(
+    const godot::String &mad_path,
+    const godot::String &level_path,
+    float tile_size_m,
+    int height_smooth_passes,
+    int splat_blur_passes,
+    bool create_textures
+) const {
+    MadMapData mad;
+    std::string error;
+    if (!load_mad_file(mad_path.utf8().get_data(), mad, error)) {
+        godot::Dictionary result;
+        result["ok"] = false;
+        result["error"] = godot::String(error.c_str());
+        return result;
+    }
+
+    LevelData lvl;
+    const LevelData *lvl_ptr = nullptr;
+    if (!level_path.is_empty()) {
+        if (!load_level_file(level_path.utf8().get_data(), lvl, error)) {
+            godot::Dictionary result;
+            result["ok"] = false;
+            result["error"] = godot::String(error.c_str());
+            return result;
+        }
+        lvl_ptr = &lvl;
+    }
+
+    MapBlueprintConfig cfg;
+    cfg.tile_size_m = tile_size_m;
+    cfg.height_smooth_passes = height_smooth_passes;
+    cfg.splat_blur_passes = splat_blur_passes;
+
+    MapBlueprintData bp;
+    if (!syndwars::build_map_blueprint(mad, lvl_ptr, cfg, bp, error)) {
+        godot::Dictionary result;
+        result["ok"] = false;
+        result["error"] = godot::String(error.c_str());
+        return result;
+    }
+
+    godot::Dictionary result = build_map_blueprint_dict(bp, create_textures);
+    result["mad_path"] = mad_path;
+    result["level_path"] = level_path;
+    return result;
 }
 
 godot::Dictionary SWCore::load_palette(const godot::String &path) const {
